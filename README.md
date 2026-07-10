@@ -1,56 +1,164 @@
-# ClipFetch
+# ClipFetch 2.0
 
-ClipFetch is a complete Next.js + FastAPI application that lets a user paste a public YouTube or Instagram link, or any text containing one, detect the first supported media URL, inspect available video/audio formats, and download a selected video or audio file.
+ClipFetch is a Docker-ready web app for downloading **public** YouTube and Instagram media that the user owns, has permission to download, or is legally allowed to download.
 
-## Legal notice
+Version 2.0 adds:
+
+- Real download progress with job tracking
+- Professional Video and Audio selection cards
+- Smart recommended quality labels
+- Download history saved in browser localStorage
+- PWA install support and Web Share Target support
+- Better public Instagram link support
+
+## Legal Notice
 
 Only use this tool for public videos you own, have permission to download, or are legally allowed to download.
 
-ClipFetch is intentionally designed for public, permitted content only. It does not support DRM bypass, private videos, paid videos, login-protected videos, cookies, account login, CAPTCHA bypass, proxy bypass, age-restricted bypass, region-lock bypass, or playlist bulk downloading.
+ClipFetch does **not** support:
 
-## Supported links
+- DRM bypass
+- private video access
+- paid video access
+- login-protected video access
+- cookie-based access
+- browser cookie import
+- YouTube or Instagram account login
+- CAPTCHA bypass
+- proxy bypass
+- age-restricted content bypass
+- region-lock bypass
+- playlist bulk downloading
 
-ClipFetch accepts public links from:
+If content is not publicly accessible, the app shows a clean error message.
 
-```txt
-https://www.youtube.com/watch?v=...
-https://youtu.be/...
-https://www.youtube.com/shorts/...
-https://www.instagram.com/reel/...
-https://www.instagram.com/p/...
-https://www.instagram.com/tv/...
-```
+## Tech Stack
 
-Private Instagram posts, private accounts, login-required posts, and restricted content are rejected with a clean public-access message.
-
-## Tech stack
-
-- Frontend: Next.js 14 App Router, React 18, TypeScript, Tailwind CSS
+- Frontend: Next.js 14 App Router, TypeScript, Tailwind CSS
 - Backend: Python FastAPI
 - Downloader: yt-dlp
 - Media processing: FFmpeg
 - Deployment: Docker / VPS
-- Reverse proxy: Nginx-ready
 
-The frontend pins Next.js to `14.2.10` and ESLint to `8.57.0`. If Next.js prints an outdated-version warning, it is only a warning for this pinned project and can be ignored unless you intentionally want to upgrade and test the dependency set.
+## Supported Public Links
 
-## Project structure
+YouTube:
 
 ```txt
-clipfetch/
-├─ frontend/
-├─ backend/
-├─ Dockerfile.frontend
-├─ Dockerfile.backend
-├─ docker-compose.yml
-├─ .env.example
-├─ .gitignore
-└─ README.md
+https://www.youtube.com/watch?v=...
+https://youtube.com/watch?v=...
+https://youtu.be/...
+https://youtube.com/shorts/...
 ```
 
-## Environment variables
+Instagram public posts/reels:
 
-Copy `.env.example` to `.env` for your own deployment values.
+```txt
+https://www.instagram.com/reel/...
+https://instagram.com/reel/...
+https://www.instagram.com/p/...
+https://instagram.com/p/...
+https://www.instagram.com/tv/...
+```
+
+Private/login-required Instagram content is intentionally not supported.
+
+## Version 2.0 Download Flow
+
+The frontend no longer waits on one long `/api/download` request. It now uses a job flow:
+
+```txt
+POST /api/jobs              Create download job
+GET  /api/jobs/{job_id}     Poll live progress
+GET  /api/jobs/{job_id}/file Download final file when ready
+```
+
+The old `/api/download` endpoint is still available for compatibility.
+
+## Local Setup Without Docker
+
+### Backend
+
+Install FFmpeg first.
+
+Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install ffmpeg
+```
+
+Windows: install FFmpeg and make sure `ffmpeg` is available in PATH.
+
+Then run:
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Backend health check:
+
+```txt
+http://localhost:8000/health
+```
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The local dev frontend runs on:
+
+```txt
+http://localhost:3852
+```
+
+## Docker Setup
+
+From the project root:
+
+```bash
+docker compose up --build
+```
+
+Open:
+
+```txt
+http://localhost:3852
+```
+
+Backend:
+
+```txt
+http://localhost:8000/health
+```
+
+Stop containers:
+
+```bash
+docker compose down
+```
+
+Run in background:
+
+```bash
+docker compose up -d --build
+```
+
+View logs:
+
+```bash
+docker compose logs -f
+```
+
+## Environment Variables
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000
@@ -62,127 +170,46 @@ RATE_LIMIT_PER_MINUTE=10
 DOWNLOAD_TIMEOUT_SECONDS=1800
 ```
 
-### Variable notes
+## PWA Support
 
-- `NEXT_PUBLIC_API_URL`: backend URL used by the browser.
-- `MAX_DURATION_SECONDS`: maximum allowed video duration.
-- `MAX_FILESIZE_MB`: maximum final file size.
-- `DOWNLOAD_DIR`: temporary backend download folder.
-- `FRONTEND_ORIGIN`: frontend origin allowed by CORS.
-- `RATE_LIMIT_PER_MINUTE`: per-IP API rate limit.
-- `DOWNLOAD_TIMEOUT_SECONDS`: maximum backend processing time for a download request.
+The frontend includes:
 
-## Local setup without Docker
+- `manifest.webmanifest`
+- service worker shell cache
+- install prompt support
+- Web Share Target support
 
-### 1. Install FFmpeg
+On mobile, users can install ClipFetch and share a public YouTube/Instagram link into the app.
 
-Ubuntu:
+## VPS Deployment Notes
 
-```bash
-sudo apt update
-sudo apt install ffmpeg
-```
+For production, deploy the backend on a VPS because yt-dlp and FFmpeg need long-running server resources. Vercel is fine for the frontend, but not for the media-processing backend.
 
-macOS with Homebrew:
-
-```bash
-brew install ffmpeg
-```
-
-Windows:
-
-Install FFmpeg and make sure `ffmpeg` is available in your system PATH.
-
-### 2. Run the backend
-
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-```
-
-Backend health check:
-
-```bash
-curl http://localhost:8000/health
-```
-
-### 3. Run the frontend
-
-Open a second terminal:
-
-```bash
-cd frontend
-npm install
-NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
-```
-
-Open:
+Recommended setup:
 
 ```txt
-http://localhost:3852
+Frontend: Vercel or VPS static/Next service
+Backend: VPS + Docker + Nginx
 ```
 
-## Docker setup
+Update `NEXT_PUBLIC_API_URL` in the frontend build to your backend domain, for example:
 
-From the project root:
-
-```bash
-docker compose up --build
+```env
+NEXT_PUBLIC_API_URL=https://api.example.com
 ```
 
-Then open:
+Update backend CORS:
 
-```txt
-http://localhost:3852
+```env
+FRONTEND_ORIGIN=https://your-frontend-domain.com
 ```
 
-Backend runs on:
-
-```txt
-http://localhost:8000
-```
-
-## VPS deployment
-
-1. Install Docker and Docker Compose on the VPS.
-2. Upload the project folder to the server.
-3. Create a production `.env` from `.env.example`.
-4. Set `FRONTEND_ORIGIN` to your real frontend domain.
-5. Set `NEXT_PUBLIC_API_URL` to your public backend URL, or use an Nginx `/api/` proxy and set it to your frontend domain.
-6. Start the app:
-
-```bash
-docker compose up --build -d
-```
-
-View logs:
-
-```bash
-docker compose logs -f
-```
-
-Update yt-dlp:
-
-```bash
-docker compose build --no-cache backend
-docker compose up -d
-```
-
-Temporary files are stored in `DOWNLOAD_DIR`. The app deletes per-request folders after each response and also includes fallback cleanup for old folders.
-
-## Nginx reverse proxy example
-
-This example serves the frontend on the main domain and proxies backend API requests under `/api/`.
+## Example Nginx Reverse Proxy
 
 ```nginx
 server {
     listen 80;
     server_name clipfetch.example.com;
-
-    client_max_body_size 50m;
 
     location / {
         proxy_pass http://127.0.0.1:3852;
@@ -191,104 +218,113 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
     }
+}
 
-    location /api/ {
-        proxy_pass http://127.0.0.1:8000/api/;
+server {
+    listen 80;
+    server_name api.clipfetch.example.com;
+
+    client_max_body_size 50m;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 1800s;
-        proxy_send_timeout 1800s;
-        send_timeout 1800s;
-        proxy_buffering off;
-    }
-
-    location /health {
-        proxy_pass http://127.0.0.1:8000/health;
-        proxy_set_header Host $host;
     }
 }
 ```
 
-For HTTPS, install Certbot and add a certificate for your domain.
-
-## How the app handles safety
-
-- Only YouTube and Instagram public media URLs are accepted.
-- Only HTTP/HTTPS URLs are accepted.
-- Localhost, private IPs, internal hosts, non-web protocols, and unsupported URLs are rejected.
-- Playlist bulk downloading is disabled with `noplaylist`.
-- Cookies, cookie files, username/password options, proxy bypass, browser cookie import, login, and account access are not implemented.
-- Inaccessible content returns a clean message: `This content is not publicly accessible.`
-
 ## Troubleshooting
+
+### `localhost:3852` shows an old site
+
+This project maps the frontend to port `3852`:
+
+```txt
+http://localhost:3852
+```
+
+Check running containers:
+
+```bash
+docker ps
+```
+
+Stop everything if needed:
+
+```bash
+docker stop $(docker ps -q)
+```
 
 ### Backend offline
 
 Check:
 
-```bash
-curl http://localhost:8000/health
+```txt
+http://localhost:8000/health
 ```
 
-If Docker is used:
+View logs:
 
 ```bash
-docker compose logs backend
+docker compose logs -f backend
 ```
 
 ### FFmpeg missing
 
-Install FFmpeg manually or rebuild the backend Docker image. The backend Dockerfile installs FFmpeg automatically.
+Install FFmpeg or use Docker. The backend Docker image installs FFmpeg automatically.
 
-### Content unavailable
+### Instagram link fails
 
-The YouTube or Instagram link may be private, login-protected, region-limited, age-restricted, removed, or otherwise not publicly accessible. ClipFetch will not bypass these restrictions.
+Only public posts, reels, and TV links are supported. Private posts, login-required content, and blocked content are rejected.
 
-### Format unavailable
+### YouTube or Instagram changes break downloads
 
-The selected quality may not exist for that media. Refresh the page, paste the link again, and select another quality.
+Update yt-dlp:
 
-### File too large
-
-Increase `MAX_FILESIZE_MB` if your VPS has enough storage and bandwidth.
-
-### Video too long
-
-Increase `MAX_DURATION_SECONDS` if your server can safely process longer media.
-
-### CORS issue
-
-Set `FRONTEND_ORIGIN` to the exact frontend URL, for example:
-
-```env
-FRONTEND_ORIGIN=https://clipfetch.example.com
+```bash
+pip install -U yt-dlp
 ```
 
-Then restart the backend.
-
-### Docker permissions
-
-Make sure Docker can write to the temp volume or the configured `DOWNLOAD_DIR`.
-
-### yt-dlp needs updating
-
-YouTube and Instagram change frequently. Rebuild the backend image without cache:
+In Docker, rebuild:
 
 ```bash
 docker compose build --no-cache backend
 docker compose up -d
 ```
 
-## Production notes
+### File too large or video too long
 
-- Do not deploy this to Vercel serverless for downloading or conversion. Large media responses and FFmpeg processing are better suited for a VPS or container server.
-- Place the service behind Nginx and HTTPS.
-- Keep disk space monitored.
-- Keep yt-dlp updated.
-- Keep the legal notice visible and clear.
+Adjust:
+
+```env
+MAX_DURATION_SECONDS=
+MAX_FILESIZE_MB=
+```
+
+### CORS issue
+
+Make sure backend has the real frontend URL:
+
+```env
+FRONTEND_ORIGIN=http://localhost:3852
+```
+
+or production domain:
+
+```env
+FRONTEND_ORIGIN=https://your-domain.com
+```
+
+## Development Notes
+
+- Client components that use hooks or browser APIs are named `.client.tsx`.
+- The app does not use cookies, login, or authentication bypass.
+- Temporary download folders are created under `DOWNLOAD_DIR` and cleaned after downloads.
+- Browser download history is stored locally in the user's browser only.

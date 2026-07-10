@@ -1,0 +1,26 @@
+{
+  "name": "ClipFetch",
+  "short_name": "ClipFetch",
+  "description": "Download public YouTube and Instagram media you own, have permission to download, or are legally allowed to download.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1220",
+  "theme_color": "#38BDF8",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}

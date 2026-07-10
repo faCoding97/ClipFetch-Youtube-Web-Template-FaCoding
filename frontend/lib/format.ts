@@ -19,6 +19,21 @@ export function formatBytes(bytes: number | null | undefined) {
   return `${size.toFixed(size >= 10 || unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`
 }
 
+export function formatSpeed(bytesPerSecond: number | null | undefined) {
+  if (!bytesPerSecond || bytesPerSecond <= 0) return 'Speed unknown'
+  return `${formatBytes(bytesPerSecond)}/s`
+}
+
+export function formatEta(seconds: number | null | undefined) {
+  if (seconds === null || seconds === undefined || seconds < 0) return 'ETA unknown'
+  if (seconds < 60) return `${Math.round(seconds)}s left`
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  if (m < 60) return `${m}m ${s}s left`
+  const h = Math.floor(m / 60)
+  return `${h}h ${m % 60}m left`
+}
+
 export function safeDownloadName(filename: string) {
   return filename
     .replace(/[\\/:*?"<>|]+/g, '-')

@@ -47,3 +47,18 @@ class DownloadRequest(BaseModel):
     quality: Optional[str] = Field(default=None, max_length=20)
     audio_format: Optional[Literal["original", "mp3", "m4a", "opus"]] = "mp3"
     audio_quality: Optional[Literal["128", "192", "320"]] = "192"
+
+
+class DownloadJobResponse(BaseModel):
+    job_id: str
+    status: Literal["queued", "preparing", "downloading", "converting", "ready", "error"]
+    percent: Optional[float] = None
+    downloaded_bytes: Optional[int] = None
+    total_bytes: Optional[int] = None
+    speed: Optional[float] = None
+    eta: Optional[int] = None
+    message: Optional[str] = None
+    filename: Optional[str] = None
+    can_download: bool = False
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None

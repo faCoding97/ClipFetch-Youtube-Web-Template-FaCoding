@@ -1,6 +1,6 @@
 export type DownloadMode = 'video' | 'audio'
 
-export type ProgressState = 'Idle' | 'Preparing' | 'Downloading' | 'Converting' | 'Ready'
+export type ProgressState = 'Idle' | 'Queued' | 'Preparing' | 'Downloading' | 'Converting' | 'Ready' | 'Error'
 
 export type VideoFormat = {
   format_id: string
@@ -13,6 +13,7 @@ export type VideoFormat = {
   has_audio: boolean
   has_video: boolean
   label: string
+  recommended_tag?: string
 }
 
 export type AudioFormat = {
@@ -23,6 +24,7 @@ export type AudioFormat = {
   filesize: number | null
   audio_format?: string
   audio_quality?: string
+  recommended_tag?: string
 }
 
 export type MediaInfoResponse = {
@@ -49,4 +51,30 @@ export type DownloadPayload = {
 export type DownloadResult = {
   blob: Blob
   filename: string
+}
+
+export type DownloadJob = {
+  job_id: string
+  status: 'queued' | 'preparing' | 'downloading' | 'converting' | 'ready' | 'error'
+  percent: number | null
+  downloaded_bytes: number | null
+  total_bytes: number | null
+  speed: number | null
+  eta: number | null
+  message: string | null
+  filename: string | null
+  can_download: boolean
+  created_at: string | null
+  updated_at: string | null
+}
+
+export type DownloadHistoryItem = {
+  id: string
+  title: string
+  url: string
+  platform: 'youtube' | 'instagram' | null
+  mode: DownloadMode
+  optionLabel: string
+  filename: string
+  createdAt: string
 }

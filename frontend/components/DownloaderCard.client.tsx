@@ -3,29 +3,64 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AudioSelector from '@/components/AudioSelector.client'
 import DownloadButton from '@/components/DownloadButton.client'
+import DownloadHistory from '@/components/DownloadHistory.client'
 import ErrorBox from '@/components/ErrorBox'
 import PasteBox from '@/components/PasteBox.client'
 import ProgressBox from '@/components/ProgressBox'
 import QualitySelector from '@/components/QualitySelector.client'
 import VideoInfoCard from '@/components/VideoInfoCard'
-import { downloadMedia, getVideoInfo } from '@/lib/api'
+import { createDownloadJob, downloadJobFile, getDownloadJob, getVideoInfo } from '@/lib/api'
 import { extractSupportedUrl } from '@/lib/extractUrl'
-import type { AudioFormat, DownloadMode, MediaInfoResponse, ProgressState, VideoFormat } from '@/types/media'
+import type { AudioFormat, DownloadHistoryItem, DownloadJob, DownloadMode, MediaInfoResponse, ProgressState, VideoFormat } from '@/types/media'
 
 const NO_URL_MESSAGE = "I couldn't find a valid YouTube or Instagram public link in your text."
+const HISTORY_KEY = 'clipfetch-download-history-v2'
+
+function delay(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+function jobToProgressState(job: DownloadJob | null): ProgressState {
+  if (!job) return 'Idle'
+  if (job.status === 'queued') return 'Queued'
+  if (job.status === 'preparing') return 'Preparing'
+  if (job.status === 'downloading') return 'Downloading'
+  if (job.status === 'converting') return 'Converting'
+  if (job.status === 'ready') return 'Ready'
+  return 'Error'
+}
+
+function withSmartVideoTags(formats: VideoFormat[]) {
+  const bestHeight = [...formats].sort((a, b) => (b.height || 0) - (a.height || 0))[0]?.height || null
+  return formats.map((format) => {
+    let recommended_tag: string | undefined
+    if ((format.height || 0) === 1080) recommended_tag = 'Recommended'
+    else if ((format.height || 0) === 720) recommended_tag = 'Best balance'
+    else if (bestHeight && format.height === bestHeight && bestHeight > 1080) recommended_tag = 'Best quality'
+    else if ((format.height || 0) <= 480) recommended_tag = 'Small file'
+    return { ...format, recommended_tag }
+  })
+}
 
 function pickDefaultVideo(formats: VideoFormat[]) {
-  const mp4UpTo1080 = formats
+  const tagged = withSmartVideoTags(formats)
+  const recommended1080 = tagged.find((format) => format.height === 1080 && format.ext === 'mp4')
+  if (recommended1080) return recommended1080
+
+  const balanced720 = tagged.find((format) => format.height === 720 && format.ext === 'mp4')
+  if (balanced720) return balanced720
+
+  const mp4UpTo1080 = tagged
     .filter((format) => format.ext === 'mp4' && (format.height || 0) <= 1080)
     .sort((a, b) => (b.height || 0) - (a.height || 0))[0]
 
   if (mp4UpTo1080) return mp4UpTo1080
 
-  const bestMp4 = formats
+  const bestMp4 = tagged
     .filter((format) => format.ext === 'mp4')
     .sort((a, b) => (b.height || 0) - (a.height || 0))[0]
 
-  return bestMp4 || formats[0] || null
+  return bestMp4 || tagged[0] || null
 }
 
 function buildAudioOptions(info: MediaInfoResponse | null): AudioFormat[] {
@@ -39,7 +74,8 @@ function buildAudioOptions(info: MediaInfoResponse | null): AudioFormat[] {
       abr: 128,
       filesize: null,
       audio_format: 'mp3',
-      audio_quality: '128'
+      audio_quality: '128',
+      recommended_tag: 'Small file'
     },
     {
       format_id: 'bestaudio/best',
@@ -48,7 +84,8 @@ function buildAudioOptions(info: MediaInfoResponse | null): AudioFormat[] {
       abr: 192,
       filesize: null,
       audio_format: 'mp3',
-      audio_quality: '192'
+      audio_quality: '192',
+      recommended_tag: 'Recommended'
     },
     {
       format_id: 'bestaudio/best',
@@ -57,7 +94,8 @@ function buildAudioOptions(info: MediaInfoResponse | null): AudioFormat[] {
       abr: 320,
       filesize: null,
       audio_format: 'mp3',
-      audio_quality: '320'
+      audio_quality: '320',
+      recommended_tag: 'Best MP3'
     }
   ]
 
@@ -69,7 +107,8 @@ function buildAudioOptions(info: MediaInfoResponse | null): AudioFormat[] {
           ext: baseOriginal.ext || 'webm',
           abr: baseOriginal.abr || null,
           filesize: baseOriginal.filesize || null,
-          audio_format: 'original'
+          audio_format: 'original',
+          recommended_tag: 'No conversion'
         }
       ]
     : []
@@ -80,7 +119,8 @@ function buildAudioOptions(info: MediaInfoResponse | null): AudioFormat[] {
     .map((format) => ({
       ...format,
       label: format.ext === 'm4a' ? 'M4A if available' : 'OPUS if available',
-      audio_format: format.ext
+      audio_format: format.ext,
+      recommended_tag: 'Native option'
     }))
 
   return [...originalOptions, ...fixedOptions, ...extras]
@@ -97,8 +137,27 @@ function triggerBrowserDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url)
 }
 
-export default function DownloaderCard() {
-  const [text, setText] = useState('')
+function loadHistory(): DownloadHistoryItem[] {
+  try {
+    const raw = window.localStorage.getItem(HISTORY_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.slice(0, 10) : []
+  } catch {
+    return []
+  }
+}
+
+function saveHistory(items: DownloadHistoryItem[]) {
+  window.localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 10)))
+}
+
+type DownloaderCardProps = {
+  initialText?: string
+}
+
+export default function DownloaderCard({ initialText = '' }: DownloaderCardProps) {
+  const [text, setText] = useState(initialText)
   const [detectedUrl, setDetectedUrl] = useState<string | null>(null)
   const [info, setInfo] = useState<MediaInfoResponse | null>(null)
   const [mode, setMode] = useState<DownloadMode>('video')
@@ -108,11 +167,19 @@ export default function DownloaderCard() {
   const [error, setError] = useState<string | null>(null)
   const [clipboardError, setClipboardError] = useState<string | null>(null)
   const [progress, setProgress] = useState<ProgressState>('Idle')
+  const [job, setJob] = useState<DownloadJob | null>(null)
+  const [history, setHistory] = useState<DownloadHistoryItem[]>([])
+  const [downloading, setDownloading] = useState(false)
   const requestId = useRef(0)
   const lastFetchedUrl = useRef<string | null>(null)
 
   const noUrlMessage = text.trim() && !detectedUrl && !loadingInfo ? NO_URL_MESSAGE : null
   const audioOptions = useMemo(() => buildAudioOptions(info), [info])
+  const videoOptions = useMemo(() => withSmartVideoTags(info?.video_formats || []), [info])
+
+  useEffect(() => {
+    setHistory(loadHistory())
+  }, [])
 
   async function fetchInfo(url: string) {
     if (lastFetchedUrl.current === url && info) return
@@ -121,15 +188,16 @@ export default function DownloaderCard() {
     setLoadingInfo(true)
     setError(null)
     setProgress('Idle')
+    setJob(null)
 
     try {
       const data = await getVideoInfo(url)
       if (requestId.current !== currentRequest) return
+      const taggedVideoInfo = { ...data, video_formats: withSmartVideoTags(data.video_formats) }
       lastFetchedUrl.current = url
-      setInfo(data)
-      const defaultVideo = pickDefaultVideo(data.video_formats)
-      setSelectedVideo(defaultVideo)
-      const defaultAudio = buildAudioOptions(data).find((item) => item.audio_format === 'mp3' && item.audio_quality === '192') || null
+      setInfo(taggedVideoInfo)
+      setSelectedVideo(pickDefaultVideo(taggedVideoInfo.video_formats))
+      const defaultAudio = buildAudioOptions(taggedVideoInfo).find((item) => item.audio_format === 'mp3' && item.audio_quality === '192') || null
       setSelectedAudio(defaultAudio)
     } catch (err) {
       if (requestId.current !== currentRequest) return
@@ -154,6 +222,7 @@ export default function DownloaderCard() {
         setSelectedAudio(null)
         lastFetchedUrl.current = null
         setProgress('Idle')
+        setJob(null)
         return
       }
 
@@ -191,7 +260,31 @@ export default function DownloaderCard() {
     setError(null)
     setClipboardError(null)
     setProgress('Idle')
+    setJob(null)
     lastFetchedUrl.current = null
+  }
+
+  function rememberDownload(filename: string, optionLabel: string) {
+    if (!info || !detectedUrl) return
+    const nextItem: DownloadHistoryItem = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      title: info.title,
+      url: detectedUrl,
+      platform: info.platform || null,
+      mode,
+      optionLabel,
+      filename,
+      createdAt: new Date().toISOString()
+    }
+    const next = [nextItem, ...history.filter((item) => item.url !== detectedUrl || item.optionLabel !== optionLabel)].slice(0, 10)
+    setHistory(next)
+    saveHistory(next)
+  }
+
+  function handleHistoryUse(item: DownloadHistoryItem) {
+    setText(item.url)
+    setMode(item.mode)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   async function handleDownload() {
@@ -210,14 +303,14 @@ export default function DownloaderCard() {
       return
     }
 
+    const optionLabel = mode === 'video' ? selectedVideo?.label || selectedVideo?.quality || 'Video' : selectedAudio?.label || 'Audio'
     setError(null)
-    setProgress('Preparing')
-
-    const convertingTimer = window.setTimeout(() => setProgress('Converting'), 1000)
+    setDownloading(true)
+    setProgress('Queued')
+    setJob(null)
 
     try {
-      setProgress('Downloading')
-      const result = await downloadMedia(
+      const createdJob = await createDownloadJob(
         mode === 'video'
           ? {
               url: detectedUrl,
@@ -233,13 +326,33 @@ export default function DownloaderCard() {
               format_id: selectedAudio?.format_id
             }
       )
-      window.clearTimeout(convertingTimer)
+
+      setJob(createdJob)
+      setProgress(jobToProgressState(createdJob))
+
+      let currentJob = createdJob
+      for (let attempt = 0; attempt < 1800; attempt += 1) {
+        if (currentJob.status === 'ready') break
+        if (currentJob.status === 'error') throw new Error(currentJob.message || 'The server could not prepare the file.')
+        await delay(1200)
+        currentJob = await getDownloadJob(createdJob.job_id)
+        setJob(currentJob)
+        setProgress(jobToProgressState(currentJob))
+      }
+
+      if (currentJob.status !== 'ready') {
+        throw new Error('The server could not prepare the file.')
+      }
+
+      const result = await downloadJobFile(currentJob.job_id)
       setProgress('Ready')
       triggerBrowserDownload(result.blob, result.filename)
+      rememberDownload(result.filename, optionLabel)
     } catch (err) {
-      window.clearTimeout(convertingTimer)
       setProgress('Idle')
       setError(err instanceof Error ? err.message : 'The server could not prepare the file.')
+    } finally {
+      setDownloading(false)
     }
   }
 
@@ -273,7 +386,7 @@ export default function DownloaderCard() {
           onChange={setText}
           onPasteFromClipboard={handlePasteFromClipboard}
           onClear={handleClear}
-          disabled={progress !== 'Idle' && progress !== 'Ready'}
+          disabled={downloading}
         />
 
         <ErrorBox message={clipboardError || error} />
@@ -293,45 +406,56 @@ export default function DownloaderCard() {
                 <button
                   type="button"
                   onClick={() => setMode('video')}
-                  className={`focus-ring rounded-2xl px-4 py-4 text-left transition ${
+                  disabled={downloading}
+                  className={`focus-ring rounded-2xl px-4 py-4 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${
                     mode === 'video'
                       ? 'bg-sky-400 text-slate-950 shadow-lg shadow-sky-950/40'
                       : 'bg-white/[0.03] text-slate-300 hover:bg-slate-800/80'
                   }`}
                 >
                   <span className="block text-sm font-black">Video</span>
-                  <span className={`mt-1 block text-xs ${mode === 'video' ? 'text-slate-800' : 'text-slate-500'}`}>MP4, HD, Full HD, 4K when available</span>
+                  <span className={`mt-1 block text-xs ${mode === 'video' ? 'text-slate-800' : 'text-slate-500'}`}>Smart picks: Recommended, Best quality, Small file</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMode('audio')}
-                  className={`focus-ring rounded-2xl px-4 py-4 text-left transition ${
+                  disabled={downloading}
+                  className={`focus-ring rounded-2xl px-4 py-4 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${
                     mode === 'audio'
                       ? 'bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-950/40'
                       : 'bg-white/[0.03] text-slate-300 hover:bg-slate-800/80'
                   }`}
                 >
                   <span className="block text-sm font-black">Audio</span>
-                  <span className={`mt-1 block text-xs ${mode === 'audio' ? 'text-slate-800' : 'text-slate-500'}`}>Original, MP3 128/192/320, M4A, OPUS</span>
+                  <span className={`mt-1 block text-xs ${mode === 'audio' ? 'text-slate-800' : 'text-slate-500'}`}>Recommended MP3 192, original, M4A, OPUS</span>
                 </button>
               </div>
 
               {mode === 'video' ? (
-                <QualitySelector formats={info.video_formats} selected={selectedVideo} onSelect={setSelectedVideo} />
+                <QualitySelector formats={videoOptions} selected={selectedVideo} onSelect={setSelectedVideo} />
               ) : (
                 <AudioSelector formats={audioOptions} selected={selectedAudio} onSelect={setSelectedAudio} />
               )}
             </section>
 
-            <ProgressBox state={progress} />
+            <ProgressBox state={progress} job={job} />
             <DownloadButton
               mode={mode}
-              disabled={mode === 'video' ? !selectedVideo : !selectedAudio}
+              disabled={downloading || (mode === 'video' ? !selectedVideo : !selectedAudio)}
               progress={progress}
               onDownload={handleDownload}
             />
           </>
         ) : null}
+
+        <DownloadHistory
+          items={history}
+          onUse={handleHistoryUse}
+          onClear={() => {
+            setHistory([])
+            saveHistory([])
+          }}
+        />
       </div>
     </div>
   )

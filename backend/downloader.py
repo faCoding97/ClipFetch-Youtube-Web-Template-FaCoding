@@ -1,7 +1,7 @@
 import asyncio
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
@@ -135,6 +135,10 @@ def _safe_info_options() -> dict[str, Any]:
         "noplaylist": True,
         "extract_flat": False,
         "cachedir": False,
+        "http_headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
     }
 
 
@@ -185,7 +189,7 @@ def _find_final_file(job_dir: Path) -> Path:
     return max(files, key=lambda path: path.stat().st_mtime)
 
 
-def _download_blocking(payload: DownloadRequest) -> tuple[Path, str, Path]:
+def _download_blocking(payload: DownloadRequest, progress_hook: Callable[[dict[str, Any]], None] | None = None, postprocessor_hook: Callable[[dict[str, Any]], None] | None = None) -> tuple[Path, str, Path]:
     normalized_url = validate_media_url(payload.url)
     info = _extract_info_blocking(normalized_url)
     _check_limits(info)
@@ -212,7 +216,16 @@ def _download_blocking(payload: DownloadRequest) -> tuple[Path, str, Path]:
         "socket_timeout": 30,
         "continuedl": False,
         "overwrites": True,
+        "http_headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
     }
+
+    if progress_hook:
+        common_options["progress_hooks"] = [progress_hook]
+    if postprocessor_hook:
+        common_options["postprocessor_hooks"] = [postprocessor_hook]
 
     if payload.mode == "video":
         if not payload.format_id:
@@ -263,6 +276,14 @@ def _download_blocking(payload: DownloadRequest) -> tuple[Path, str, Path]:
 
 async def get_media_info_async(url: str) -> MediaInfoResponse:
     return await asyncio.wait_for(run_in_threadpool(get_media_info, url), timeout=60)
+
+
+def download_media_with_progress(
+    payload: DownloadRequest,
+    progress_hook: Callable[[dict[str, Any]], None] | None = None,
+    postprocessor_hook: Callable[[dict[str, Any]], None] | None = None,
+) -> tuple[Path, str, Path]:
+    return _download_blocking(payload, progress_hook=progress_hook, postprocessor_hook=postprocessor_hook)
 
 
 async def download_media_async(payload: DownloadRequest) -> tuple[Path, str, Path]:

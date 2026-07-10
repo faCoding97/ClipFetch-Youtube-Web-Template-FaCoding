@@ -23,12 +23,22 @@ function resolution(format: VideoFormat) {
   return format.quality
 }
 
+function smartTag(format: VideoFormat, bestHeight: number | null) {
+  if (format.recommended_tag) return format.recommended_tag
+  if ((format.height || 0) === bestHeight && bestHeight && bestHeight > 1080) return 'Best quality'
+  if ((format.height || 0) === 1080) return 'Recommended'
+  if ((format.height || 0) === 720) return 'Best balance'
+  if ((format.height || 0) <= 480) return 'Small file'
+  return null
+}
+
 export default function QualitySelector({ formats, selected, onSelect }: QualitySelectorProps) {
   if (!formats.length) {
     return <p className="rounded-2xl border border-slate-700 bg-slate-950/40 p-5 text-sm text-slate-300">This format is not available.</p>
   }
 
   const best = [...formats].sort((a, b) => (b.height || 0) - (a.height || 0))[0]
+  const bestHeight = best?.height || null
 
   return (
     <div className="space-y-4">
@@ -47,6 +57,7 @@ export default function QualitySelector({ formats, selected, onSelect }: Quality
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {formats.map((format) => {
           const active = selected?.format_id === format.format_id
+          const tag = smartTag(format, bestHeight)
           return (
             <button
               key={`${format.quality}-${format.format_id}`}
@@ -60,6 +71,12 @@ export default function QualitySelector({ formats, selected, onSelect }: Quality
               aria-pressed={active}
             >
               <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-300 via-cyan-200 to-emerald-300 opacity-0 transition group-hover:opacity-80" />
+              {tag ? (
+                <div className="mb-3 inline-flex rounded-full border border-sky-300/25 bg-sky-400/10 px-3 py-1 text-xs font-black uppercase tracking-[0.16em] text-sky-100">
+                  {tag}
+                </div>
+              ) : null}
+
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-2xl font-black tracking-tight text-white">{format.quality}</p>

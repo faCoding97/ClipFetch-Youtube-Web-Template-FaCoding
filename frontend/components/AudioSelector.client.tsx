@@ -10,6 +10,7 @@ type AudioSelectorProps = {
 }
 
 function audioTone(format: AudioFormat) {
+  if (format.recommended_tag) return format.recommended_tag
   if (format.audio_format === 'original') return 'No conversion'
   if (format.audio_format === 'mp3' && format.audio_quality === '320') return 'Maximum MP3'
   if (format.audio_format === 'mp3' && format.audio_quality === '192') return 'Recommended'
