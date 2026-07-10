@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #0B1220;
+  --surface: #111827;
+  --surface-soft: #1F2937;
+  --brand: #38BDF8;
+  --accent: #22C55E;
+  --danger: #EF4444;
+  --text: #F9FAFB;
+  --muted: #9CA3AF;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  background:
+    radial-gradient(circle at top left, rgba(56, 189, 248, 0.20), transparent 34rem),
+    radial-gradient(circle at bottom right, rgba(34, 197, 94, 0.14), transparent 30rem),
+    var(--bg);
+  min-height: 100vh;
+}
+
+button,
+a,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.focus-ring {
+  @apply focus:outline-none focus:ring-2 focus:ring-sky-300 focus:ring-offset-2 focus:ring-offset-slate-950;
+}

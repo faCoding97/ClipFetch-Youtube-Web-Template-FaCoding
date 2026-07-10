@@ -1,0 +1,34 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: clipfetch-backend
+    env_file:
+      - .env.example
+    environment:
+      DOWNLOAD_DIR: /tmp/clipfetch
+      FRONTEND_ORIGIN: http://localhost:3852
+    ports:
+      - "8000:8000"
+    volumes:
+      - clipfetch_tmp:/tmp/clipfetch
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    container_name: clipfetch-frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3852:3852"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  clipfetch_tmp:
